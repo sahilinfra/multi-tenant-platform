@@ -8,40 +8,19 @@ locals {
   cluster_tag = "kubernetes.io/cluster/${var.project_name}-${var.environment}"
 }
 
-module "vpc" {
-  source  = "terraform-aws-modules/vpc/aws"
-  version = "6.9.0"
+module "network" {
+  source = "./modules/network"
 
-  name = "${var.project_name}-${var.environment}"
-  cidr = var.vpc_cidr
+  project_name = var.project_name
+  environment  = var.environment
+  vpc_cidr     = var.vpc_cidr
+}
 
-  azs = local.availability_zones
+module "eks" {
+  source = "./modules/eks"
 
-  public_subnets = [
-    "10.0.1.0/24",
-    "10.0.2.0/24",
-    "10.0.3.0/24",
-  ]
-
-  private_subnets = [
-    "10.0.16.0/20",
-    "10.0.32.0/20",
-    "10.0.48.0/20",
-  ]
-
-  enable_nat_gateway   = true
-  one_nat_gateway_per_az = true
-
-  enable_dns_support   = true
-  enable_dns_hostnames = true
-
-  public_subnet_tags = {
-    "kubernetes.io/role/elb" = "1"
-    (local.cluster_tag)      = "shared"
-  }
-
-  private_subnet_tags = {
-    "kubernetes.io/role/internal-elb" = "1"
-    (local.cluster_tag)               = "shared"
-  }
+  project_name       = var.project_name
+  environment        = var.environment
+  vpc_id             = module.network.vpc_id
+  private_subnet_ids = module.network.private_subnet_ids
 }
