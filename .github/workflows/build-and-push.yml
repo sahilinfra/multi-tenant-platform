@@ -1,0 +1,105 @@
+name: Build, check, and push demo image
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-push:
+    name: Build and push team images
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_REGION: eu-central-1
+      ECR_REPOSITORY_PREFIX: multi-tenant-platform/assessment
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Configure AWS access through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Find AWS account and log in to ECR
+        shell: bash
+        run: |
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          echo "ECR_REGISTRY=${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com" >> "$GITHUB_ENV"
+
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login \
+                --username AWS \
+                --password-stdin \
+                "${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+      - name: Create temporary demo source and build the image
+        shell: bash
+        run: |
+          context="$RUNNER_TEMP/demo-image"
+          mkdir -p "$context"
+          cp "$GITHUB_WORKSPACE/Dockerfile" "$context/Dockerfile"
+
+          cat > "$context/app.py" <<'PY'
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path == "/healthz":
+                      self.send_response(200)
+                      self.end_headers()
+                      self.wfile.write(b"healthy")
+                  else:
+                      self.send_response(404)
+                      self.end_headers()
+
+          HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+          PY
+
+          docker build \
+            --tag "assessment-demo:${GITHUB_SHA}" \
+            "$context"
+
+      - name: Check the image health endpoint
+        shell: bash
+        run: |
+          docker run --detach --rm \
+            --name assessment-demo \
+            --publish 127.0.0.1:18080:8080 \
+            "assessment-demo:${GITHUB_SHA}"
+
+          healthy=0
+          for attempt in {1..15}; do
+            if curl --fail --silent http://127.0.0.1:18080/healthz; then
+              healthy=1
+              break
+            fi
+            sleep 2
+          done
+
+          docker logs assessment-demo
+          docker stop assessment-demo
+
+          if [ "$healthy" -ne 1 ]; then
+            echo "The demo image health endpoint did not respond."
+            exit 1
+          fi
+
+      - name: Push an image to each team's ECR repository
+        shell: bash
+        run: |
+          image_tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          for team in team-a team-b; do
+            repository="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/${team}/app"
+            docker tag "assessment-demo:${GITHUB_SHA}" "${repository}:${image_tag}"
+            docker push "${repository}:${image_tag}"
+          done

@@ -28,6 +28,7 @@ flowchart TB
     subgraph AWS["AWS eu-central-1"]
         IAM["AWS IAM role<br/>trusted through OIDC"]
         ECR["Amazon ECR<br/>container images"]
+        S3["Amazon S3<br/>private artifact storage"]
 
         subgraph VPC["VPC across three Availability Zones"]
             ALB["Application Load Balancer"]
@@ -100,7 +101,7 @@ flowchart TB
 
 - Secrets are stored in AWS Secrets Manager and retrieved by authorized workloads. They are not committed to GitHub.
 - Connections to applications and databases use encryption in transit, stored data uses encryption at rest.
-- The example uses a shared RDS service with a separate database and credentials for each team. Workloads receive only the credentials they need.
+- Terraform creates a shared private PostgreSQL RDS instance and an RDS-managed administrator secret. The intended tenant model uses a separate database/user and secret per team, with each workload receiving only its own credentials. Provisioning those team databases, users, and workload permissions is follow-on work.
 - Teams with stricter isolation requirements can use dedicated databases or other dedicated resources.
 
 ### Image and deployment security

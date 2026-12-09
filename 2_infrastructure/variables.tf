@@ -33,3 +33,39 @@ variable "team_names" {
   type        = set(string)
   default     = ["team-a", "team-b"]
 }
+
+variable "database_name" {
+  description = "Initial PostgreSQL database name."
+  type        = string
+  default     = "platform"
+}
+
+variable "database_master_username" {
+  description = "Administrative PostgreSQL username. Its password is managed by RDS in Secrets Manager."
+  type        = string
+  default     = "platform_admin"
+}
+
+variable "database_instance_class" {
+  description = "RDS PostgreSQL instance class."
+  type        = string
+  default     = "db.t4g.medium"
+}
+
+variable "database_allocated_storage_gb" {
+  description = "Provisioned storage per RDS DB instance in GiB."
+  type        = number
+  default     = 100
+}
+
+variable "database_multi_az" {
+  description = "Whether RDS uses a Multi-AZ standby."
+  type        = bool
+  default     = true
+}
+
+variable "database_backup_retention_days" {
+  description = "Number of days to retain automated RDS backups."
+  type        = number
+  default     = 7
+}

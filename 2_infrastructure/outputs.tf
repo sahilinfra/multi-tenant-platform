@@ -30,3 +30,28 @@ output "ecr_repository_urls" {
     team_name => repository.repository_url
   }
 }
+
+output "github_actions_role_arn" {
+  description = "IAM role ARN to configure as a GitHub Actions repository variable."
+  value       = module.github_actions_oidc.role_arn
+}
+
+output "artifact_bucket_name" {
+  description = "Name of the private artifact storage bucket."
+  value       = module.artifacts.bucket_name
+}
+
+output "database_endpoint" {
+  description = "Private DNS address of the PostgreSQL database."
+  value       = module.database.address
+}
+
+output "database_port" {
+  description = "PostgreSQL listener port."
+  value       = module.database.port
+}
+
+output "database_master_secret_arn" {
+  description = "ARN of the RDS-managed master secret. Applications should use separate least-privilege credentials."
+  value       = module.database.master_secret_arn
+}

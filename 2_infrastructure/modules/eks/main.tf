@@ -31,7 +31,7 @@ module "eks" {
       })
     }
   }
-  
+
   eks_managed_node_groups = {
     general = {
       name           = "general"
