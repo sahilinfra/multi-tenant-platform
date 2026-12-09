@@ -1,0 +1,5 @@
+# Replace these with existing IAM Identity Center role ARNs before use.
+team_role_arns = {
+  team-a = "arn:aws:iam::123456789012:role/team-a-engineers"
+  team-b = "arn:aws:iam::123456789012:role/team-b-engineers"
+}

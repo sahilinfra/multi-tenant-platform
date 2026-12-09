@@ -21,3 +21,15 @@ variable "vpc_cidr" {
   type        = string
   default     = "10.0.0.0/16"
 }
+
+variable "team_role_arns" {
+  description = "Existing IAM role ARNs for engineering teams."
+  type        = map(string)
+  default     = {}
+}
+
+variable "team_names" {
+  description = "Teams that receive a dedicated ECR repository."
+  type        = set(string)
+  default     = ["team-a", "team-b"]
+}

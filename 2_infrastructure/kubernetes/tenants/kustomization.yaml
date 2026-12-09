@@ -8,3 +8,7 @@ resources:
   - team-b/limit-range.yaml
   - team-a/resource-quota.yaml
   - team-b/resource-quota.yaml
+  - team-a/network-policy.yaml
+  - team-b/network-policy.yaml
+  - team-a/rbac.yaml
+  - team-b/rbac.yaml

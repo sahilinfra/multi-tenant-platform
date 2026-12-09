@@ -22,3 +22,11 @@ output "eks_cluster_endpoint" {
   description = "Private API endpoint of the EKS cluster."
   value       = module.eks.cluster_endpoint
 }
+
+output "ecr_repository_urls" {
+  description = "ECR repository URLs keyed by team name."
+  value = {
+    for team_name, repository in module.ecr :
+    team_name => repository.repository_url
+  }
+}

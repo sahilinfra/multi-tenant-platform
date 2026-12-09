@@ -3,7 +3,7 @@ module "eks" {
   version = "21.30.2"
 
   name               = "${var.project_name}-${var.environment}"
-  kubernetes_version = "1.37"
+  kubernetes_version = "1.36"
 
   vpc_id                   = var.vpc_id
   subnet_ids               = var.private_subnet_ids
@@ -25,9 +25,13 @@ module "eks" {
 
     vpc-cni = {
       before_compute = true
+
+      configuration_values = jsonencode({
+        enableNetworkPolicy = "true"
+      })
     }
   }
-
+  
   eks_managed_node_groups = {
     general = {
       name           = "general"
@@ -40,6 +44,17 @@ module "eks" {
       disk_size    = 50
 
       subnet_ids = var.private_subnet_ids
+    }
+  }
+
+  authentication_mode = "API_AND_CONFIG_MAP"
+
+  access_entries = {
+    for team_name, role_arn in var.team_role_arns :
+    team_name => {
+      principal_arn     = role_arn
+      kubernetes_groups = ["${team_name}-engineers"]
+      type              = "STANDARD"
     }
   }
 }
