@@ -32,12 +32,13 @@ flowchart TB
 
         subgraph VPC["VPC across three Availability Zones"]
             ALB["Application Load Balancer"]
-            RDS["Amazon RDS<br/>shared service"]
+            RDS["Amazon RDS<br/>shared compute; separate team databases"]
 
             subgraph EKS["Shared Amazon EKS cluster"]
                 ArgoCD["Argo CD<br/>syncs deployments"]
                 Ingress["Ingress controller"]
                 Nodes["EKS worker nodes"]
+                PodIdentity["EKS Pod Identity<br/>team workload roles"]
 
                 subgraph Namespaces["Team namespaces"]
                     AppA["Team A Deployment and Pods"]
@@ -72,6 +73,10 @@ flowchart TB
 
     AppA --> RDS
     AppB --> RDS
+    AppA --> PodIdentity
+    AppB --> PodIdentity
+    PodIdentity --> S3
+    PodIdentity --> Secrets["AWS Secrets Manager<br/>one database secret per team"]
     AppA --> Collector
     AppB --> Collector
     Collector --> NewRelic
@@ -87,7 +92,7 @@ flowchart TB
 - Human access to Kubernetes is granted through EKS access controls and Kubernetes RBAC.
 - Each team receives permissions only for its own namespace. Platform administrators receive separate, elevated access.
 - GitHub Actions authenticates to AWS through OIDC using a role restricted to the approved repository and branch. The role can publish images to ECR. Argo CD applies approved deployment manifests with Kubernetes RBAC permissions scoped to team namespaces.
-- Workloads use dedicated IAM roles through EKS Pod Identity or IRSA when they need AWS services. AWS credentials are not stored in container images.
+- Workloads use EKS Pod Identity roles bound to team-specific `app` service accounts. Each role is limited to its team S3 prefix and database secret. AWS credentials are not stored in container images.
 
 ### Workload and network isolation
 
@@ -99,9 +104,9 @@ flowchart TB
 
 ### Data and secrets
 
-- Secrets are stored in AWS Secrets Manager and retrieved by authorized workloads. They are not committed to GitHub.
+- Secrets are stored in AWS Secrets Manager and retrieved by authorized workloads. They are not committed to GitHub. Each team has an isolated S3 prefix and Pod Identity role limited to that prefix.
 - Connections to applications and databases use encryption in transit, stored data uses encryption at rest.
-- Terraform creates a shared private PostgreSQL RDS instance and an RDS-managed administrator secret. The intended tenant model uses a separate database/user and secret per team, with each workload receiving only its own credentials. Provisioning those team databases, users, and workload permissions is follow-on work.
+- Terraform creates a shared private PostgreSQL RDS instance, an RDS-managed administrator secret, and an empty Secrets Manager secret for each team. The included one-time SQL bootstrap script creates a separate database and login for Team A and Team B. A secured operator must run that script from inside the VPC, then populate each team's secret; application workloads receive access only to their own secret. The shared RDS instance still shares compute and failure domain across teams.
 - Teams with stricter isolation requirements can use dedicated databases or other dedicated resources.
 
 ### Image and deployment security

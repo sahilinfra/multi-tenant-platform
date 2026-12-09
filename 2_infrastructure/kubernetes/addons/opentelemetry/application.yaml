@@ -1,0 +1,88 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opentelemetry-collector
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.184.3
+    helm:
+      releaseName: otel-collector
+      values: |
+        mode: daemonset
+        fullnameOverride: otel-collector
+
+        command:
+          name: otelcol-k8s
+
+        image:
+          repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
+          tag: 0.164.1
+
+        service:
+          enabled: true
+          type: ClusterIP
+
+        presets:
+          logsCollection:
+            enabled: true
+            includeCollectorLogs: false
+          kubeletMetrics:
+            enabled: true
+          kubernetesAttributes:
+            enabled: true
+
+        extraEnvs:
+          - name: NEW_RELIC_LICENSE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: newrelic-credentials
+                key: license-key
+
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+
+        config:
+          exporters:
+            otlphttp/newrelic:
+              endpoint: https://otlp.eu01.nr-data.net
+              headers:
+                api-key: ${env:NEW_RELIC_LICENSE_KEY}
+
+          processors:
+            k8s_attributes:
+              extract:
+                metadata:
+                  - k8s.namespace.name
+                  - k8s.pod.name
+                labels:
+                  - from: namespace
+                    key: platform.example.com/tenant
+                    tag_name: tenant.id
+
+          service:
+            pipelines:
+              logs:
+                processors: [memory_limiter, k8s_attributes, batch]
+                exporters: [otlphttp/newrelic]
+              metrics:
+                processors: [memory_limiter, k8s_attributes, batch]
+                exporters: [otlphttp/newrelic]
+              traces:
+                processors: [memory_limiter, k8s_attributes, batch]
+                exporters: [otlphttp/newrelic]
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

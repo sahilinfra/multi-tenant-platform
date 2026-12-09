@@ -1,47 +1,45 @@
 # Infrastructure
 
-This folder contains Terraform modules for the proposed multi-tenant AWS platform.
+This folder contains Terraform modules and Kubernetes manifests for the proposed multi-tenant AWS platform.
 
-The configuration includes:
+The configuration includes a VPC across three Availability Zones, shared EKS, team namespaces and NetworkPolicies, per-team ECR repositories, GitHub OIDC publishing, private S3 artifact storage, private Multi-AZ PostgreSQL, and per-team EKS Pod Identity roles.
 
-- A VPC across three Availability Zones
-- A shared Amazon EKS cluster and worker nodes
-- Team namespaces with access and network controls
-- IAM roles for teams and GitHub Actions
-- Per-team Amazon ECR repositories
-- A private S3 artifact bucket
-- A private, Multi-AZ PostgreSQL RDS instance
+## Terraform modules
 
-## Terraform layout
+- `modules/network`: VPC, public and private subnets, NAT gateways.
+- `modules/eks`: shared EKS cluster, managed nodes, cluster autoscaler IAM, and node security group output.
+- `modules/ecr`: one encrypted, immutable-tag repository per team.
+- `modules/github_actions_oidc`: GitHub OIDC provider and ECR push role restricted to this repository's `main` branch.
+- `modules/s3`: private, encrypted, versioned artifact bucket.
+- `modules/rds`: private, encrypted, Multi-AZ PostgreSQL instance and database security group.
+- `modules/tenant_workload_access`: one Pod Identity role and empty database secret per team. Each role is associated only with that team's `app` service account, can list/read/write only its S3 prefix, and can read only its own database secret.
 
-- `main.tf` composes the infrastructure modules.
-- `variables.tf` defines platform and database settings.
-- `outputs.tf` lists useful resource identifiers and endpoints.
-- `providers.tf` configures the AWS provider and region.
-- `modules/network` creates the VPC and subnets.
-- `modules/eks` creates the shared Kubernetes cluster and node security group.
-- `modules/ecr` creates a container repository for each team.
-- `modules/github_actions_oidc` creates the GitHub OIDC provider and ECR-push role.
-- `modules/s3` creates private artifact storage.
-- `modules/rds` creates the PostgreSQL database, private subnet group, and restricted security group.
-- `terraform.tfvars.example` shows team role ARN placeholders. Replace them before applying if team access is configured.
+## Artifact storage and workload permissions
 
-## S3 artifact bucket
+The S3 bucket blocks public access, enforces bucket-owner object ownership, enables versioning, encrypts with S3-managed keys, and denies requests that do not use TLS. Incomplete multipart uploads are aborted after 7 days and noncurrent versions expire after 90 days. The bucket is not force-deleted.
 
-Terraform names the bucket using the project, environment, and AWS account ID. The bucket blocks public access, enforces bucket-owner object ownership, enables versioning, encrypts objects with S3-managed keys, and denies requests that do not use TLS. Noncurrent object versions expire after 90 days, and incomplete multipart uploads are aborted after 7 days. The bucket is not force-deleted. Workload IAM permissions to read or write artifacts must be granted separately to the appropriate workload roles.
+Each team uses a prefix (`team-a/` or `team-b/`). EKS Pod Identity provides temporary AWS credentials to the team's `app` service account. The associated IAM policy allows `ListBucket` only for that prefix and object reads/writes only below it. It does not grant bucket-wide listing, deletion, or access to another team's prefix. The workload associations and service accounts are defined in Terraform and Kubernetes manifests; an application Deployment must set `serviceAccountName: app` to use them.
 
-## RDS PostgreSQL
+## RDS PostgreSQL and tenant database credentials
 
-The database runs in the private subnets, uses `db.t4g.medium` with 100 GiB of gp3 storage per DB instance, and is Multi-AZ by default. Automated backups are retained for 7 days, storage is encrypted, and PostgreSQL logs are exported to CloudWatch Logs. Public access is disabled. Its security group accepts TCP port 5432 only from the EKS node security group.
+The shared database uses private subnets, `db.t4g.medium`, 100 GiB of gp3 storage per DB instance, Multi-AZ, 7-day automated backups, encryption at rest, and PostgreSQL log exports. Public access is disabled. Its security group accepts TCP 5432 from the EKS node security group, while each namespace NetworkPolicy further limits egress to the RDS subnet CIDRs.
 
-RDS generates and manages the administrator password in AWS Secrets Manager. Terraform exposes only the secret ARN, not the password. Applications should not use the administrator credentials. Create a separate database/user and secret for each team, then grant each workload access only to its own credentials. That tenant-level database and IAM provisioning is a follow-on step; the shared instance and network boundary are implemented here.
+RDS manages the administrator password in Secrets Manager. Terraform creates an empty connection secret for each team and grants each team's Pod Identity role `secretsmanager:GetSecretValue` only on its own secret. The secret is intentionally created without a value; no password is stored in Terraform state or Git.
 
-Deletion protection is enabled, and Terraform requests a final snapshot if the DB instance is destroyed. For an intentional cleanup, first review the data-retention requirement, then disable deletion protection and choose a unique final snapshot identifier.
+After deploying the database, run `database/tenant-bootstrap.sql` once from a secured host with private network access. Supply generated team passwords as psql variables from a secure process. Store each connection document (`engine`, `host`, `port`, `dbname`, `username`, and `password`) in the matching team secret in Secrets Manager. Apps fetch that secret using the AWS SDK with their Pod Identity role. Do not use the RDS administrator secret from application pods. Team databases share the same RDS instance and its compute capacity, so this provides logical data separation, not dedicated database infrastructure.
 
-The cost estimate in `1_platform_design/architecture.md` assumes 100 GiB of provisioned RDS storage. Multi-AZ storage is billed for the primary and standby, or approximately 200 GiB total. S3 cost depends on actual stored data, requests, and retained versions.
+Deletion protection is enabled, and Terraform requests a final snapshot if the RDS instance is destroyed. For intentional cleanup, first review data retention, disable deletion protection, and use a unique final snapshot identifier.
 
-## Capacity and scaling
+## Network policy paths
 
-Each team namespace has a CPU request quota of up to 4 CPUs and a CPU limit quota of up to 8 CPUs. These are per-team ceilings, not reserved capacity or a guarantee that every team can use its full quota at the same time.
+Team policies permit same-namespace traffic, DNS, telemetry to the `observability` namespace on TCP 4317/4318, and PostgreSQL egress to the three private subnet CIDRs defined in `modules/network/main.tf`. The RDS security group provides the second network boundary. The ingress policy expects the ingress controller to run in `ingress-system`; change that namespace selector if the deployed controller uses another namespace.
 
-The EKS node group starts with 3 `m6i.large` nodes and has a maximum of 6. Each node has 2 vCPUs, so that is 6 vCPUs at the starting size and 12 vCPUs at the maximum, before Kubernetes and system overhead. The node group limits alone do not trigger automatic scaling. The Cluster Autoscaler configuration is included in Kubernetes manifests, but it will scale nodes only after the cluster and autoscaler are deployed and its AWS permissions are active. Pods that cannot fit may remain pending until then.
+## Cost and scaling
+
+The estimate in `../1_platform_design/architecture.md` assumes 100 GiB provisioned RDS storage. Multi-AZ storage is billed for the primary and standby, or about 200 GiB total. S3 costs vary with stored data, requests, and retained object versions.
+
+Each team namespace has a CPU request quota up to 4 CPUs and a CPU limit quota up to 8 CPUs. These are ceilings, not reserved capacity. The node group starts with 3 `m6i.large` nodes and has a maximum of 6 (6 to 12 raw vCPUs before system overhead). Cluster Autoscaler configuration is included; it scales only after EKS and its AWS permissions are deployed.
+
+## Assessment deployment notes
+
+This repository describes and configures the platform; it does not deploy AWS resources. AWS costs begin only if infrastructure is applied. The GitHub Actions workflow is manual-only and needs the deployed ECR repositories, the Terraform GitHub role output in repository variable `AWS_ROLE_ARN`, and—if New Relic run reporting is wanted—the New Relic account variable and license-key secret. Keep actual credentials out of Git.

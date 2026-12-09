@@ -55,3 +55,19 @@ output "database_master_secret_arn" {
   description = "ARN of the RDS-managed master secret. Applications should use separate least-privilege credentials."
   value       = module.database.master_secret_arn
 }
+
+output "tenant_workload_role_arns" {
+  description = "EKS Pod Identity workload role ARNs keyed by team."
+  value = {
+    for team_name, access in module.tenant_workload_access :
+    team_name => access.role_arn
+  }
+}
+
+output "tenant_database_secret_arns" {
+  description = "Per-team Secrets Manager secret ARNs; values are populated by the database bootstrap process."
+  value = {
+    for team_name, access in module.tenant_workload_access :
+    team_name => access.database_secret_arn
+  }
+}

@@ -100,3 +100,50 @@ jobs:
             docker tag "assessment-demo:${GITHUB_SHA}" "${repository}:${image_tag}"
             docker push "${repository}:${image_tag}"
           done
+      - name: Publish workflow run metrics to New Relic
+        if: always()
+        shell: bash
+        env:
+          NR_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          NR_ACCOUNT_ID: ${{ vars.NEW_RELIC_ACCOUNT_ID }}
+          NR_EVENT_ENDPOINT: ${{ vars.NEW_RELIC_EVENT_ENDPOINT }}
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+          RUN_CONCLUSION: ${{ job.status }}
+        run: |
+          if [[ -z "$NR_LICENSE_KEY" || -z "$NR_ACCOUNT_ID" ]]; then
+            echo "New Relic pipeline reporting is not configured; skipping event export."
+            exit 0
+          fi
+
+          endpoint="${NR_EVENT_ENDPOINT:-https://insights-collector.eu01.nr-data.net}"
+          endpoint="${endpoint%/}"
+          started_epoch="$(date -u -d "$RUN_STARTED_AT" +%s)"
+          finished_epoch="$(date -u +%s)"
+          duration_seconds=$((finished_epoch - started_epoch))
+
+          jq -n \
+            --arg eventType "PlatformPipelineRun" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg branch "$GITHUB_REF_NAME" \
+            --arg runId "$GITHUB_RUN_ID" \
+            --arg conclusion "$RUN_CONCLUSION" \
+            --argjson runAttempt "$GITHUB_RUN_ATTEMPT" \
+            --argjson durationSeconds "$duration_seconds" \
+            '[{
+              eventType: $eventType,
+              repository: $repository,
+              workflow: $workflow,
+              branch: $branch,
+              runId: $runId,
+              runAttempt: $runAttempt,
+              conclusion: $conclusion,
+              durationSeconds: $durationSeconds
+            }]' \
+            | curl --fail --silent --show-error --max-time 15 \
+                --request POST \
+                --header "Api-Key: ${NR_LICENSE_KEY}" \
+                --header "Content-Type: application/json" \
+                --data-binary @- \
+                "${endpoint}/v1/accounts/${NR_ACCOUNT_ID}/events" \
+              || echo "::warning::Could not report this workflow run to New Relic."

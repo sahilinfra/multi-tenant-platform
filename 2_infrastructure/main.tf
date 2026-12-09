@@ -58,3 +58,15 @@ module "database" {
   multi_az                   = var.database_multi_az
   backup_retention_days      = var.database_backup_retention_days
 }
+
+module "tenant_workload_access" {
+  source   = "./modules/tenant_workload_access"
+  for_each = var.team_names
+
+  project_name        = var.project_name
+  environment         = var.environment
+  team_name           = each.key
+  cluster_name        = module.eks.cluster_name
+  aws_region          = var.aws_region
+  artifact_bucket_arn = module.artifacts.bucket_arn
+}

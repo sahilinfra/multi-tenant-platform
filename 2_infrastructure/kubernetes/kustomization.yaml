@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - tenants
   - addons/cluster-autoscaler/application.yaml
+  - addons/opentelemetry/application.yaml

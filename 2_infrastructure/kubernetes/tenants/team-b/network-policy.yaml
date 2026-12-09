@@ -47,3 +47,23 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    # Keep these RDS subnet ranges aligned with modules/network/main.tf.
+    - to:
+        - ipBlock:
+            cidr: 10.0.16.0/20
+        - ipBlock:
+            cidr: 10.0.32.0/20
+        - ipBlock:
+            cidr: 10.0.48.0/20
+      ports:
+        - protocol: TCP
+          port: 5432
