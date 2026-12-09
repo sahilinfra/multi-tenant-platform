@@ -10,7 +10,7 @@ This document describes a shared AWS platform for engineering teams to deploy an
 - The platform runs in AWS eu-central-1.
 - The design uses one shared Amazon EKS cluster.
 - Each team deploys its applications into its own Kubernetes namespace.
-- GitHub Actions builds and tests container images, pushes them to ECR, and updates deployment manifests in GitHub. Argo CD applies those manifests to EKS.
+- GitHub Actions builds and tests container images, pushes them to Amazon ECR, and updates deployment manifests in GitHub. Argo CD applies those manifests to the corresponding EKS namespaces.
 - OpenTelemetry collects telemetry and sends it to New Relic.
 - This repository is just for the assessment, it does not represent a deployed production environment.
 
@@ -39,8 +39,8 @@ flowchart TB
                 Nodes["EKS worker nodes"]
 
                 subgraph Namespaces["Team namespaces"]
-                    AppA["Team A application"]
-                    AppB["Team B application"]
+                    AppA["Team A Deployment and Pods"]
+                    AppB["Team B Deployment and Pods"]
                 end
 
                 Collector["OpenTelemetry Collector"]
@@ -50,13 +50,19 @@ flowchart TB
 
     Team --> Repo
     Repo --> Actions
-    Actions -- "assumes role using OIDC" --> IAM
-    IAM --> ECR
+
+    Actions -- "assumes role through OIDC" --> IAM
+    Actions -- "pushes image using temporary credentials" --> ECR
+    IAM -. "grants permission to push images" .-> ECR
+
     Actions -- "updates image tag" --> Manifests
     Manifests -- "GitOps configuration" --> ArgoCD
-    ECR -- "image pulls" --> Nodes
-    ArgoCD --> AppA
-    ArgoCD --> AppB
+    ArgoCD -- "applies deployment spec" --> AppA
+    ArgoCD -- "applies deployment spec" --> AppB
+
+    ECR -- "worker node pulls image" --> Nodes
+    Nodes -- "runs pods" --> AppA
+    Nodes -- "runs pods" --> AppB
 
     Client --> ALB
     ALB --> Ingress
