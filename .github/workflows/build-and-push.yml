@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -17,6 +17,14 @@ jobs:
       ECR_REPOSITORY_PREFIX: multi-tenant-platform/assessment
 
     steps:
+      - name: Require the main branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Run this workflow from the main branch so Argo CD sees the updated manifests."
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@v7.0.1
 
@@ -100,6 +108,54 @@ jobs:
             docker tag "assessment-demo:${GITHUB_SHA}" "${repository}:${image_tag}"
             docker push "${repository}:${image_tag}"
           done
+
+      - name: Update team deployment image tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          for team in team-a team-b; do
+            manifest="2_infrastructure/kubernetes/tenants/${team}/application.yaml"
+            image="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/${team}/app:${image_tag}"
+            IMAGE="$image" MANIFEST="$manifest" python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          manifest = Path(os.environ["MANIFEST"])
+          image = os.environ["IMAGE"]
+          content = manifest.read_text()
+          updated, replacements = re.subn(
+              r"(?m)^([ ]+image: ).+$",
+              lambda match: match.group(1) + image,
+              content,
+              count=1,
+          )
+          if replacements != 1:
+              raise SystemExit(f"Expected one container image in {manifest}")
+          manifest.write_text(updated)
+          PY
+          done
+
+      - name: Commit manifest updates for Argo CD
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            2_infrastructure/kubernetes/tenants/team-a/application.yaml \
+            2_infrastructure/kubernetes/tenants/team-b/application.yaml
+
+          if git diff --cached --quiet; then
+            echo "No deployment manifest changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Deploy demo image ${GITHUB_SHA}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
       - name: Publish workflow run metrics to New Relic
         if: always()
         shell: bash

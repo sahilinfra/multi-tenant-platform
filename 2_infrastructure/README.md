@@ -42,4 +42,10 @@ Each team namespace has a CPU request quota up to 4 CPUs and a CPU limit quota u
 
 ## Assessment deployment notes
 
+### GitOps application deployment
+
+After infrastructure is deployed and the GitHub role is configured, run **Build, check, and push demo image** from the `main` branch. The workflow builds and health-checks the demo image, pushes a unique tag to each team's ECR repository, updates both team Deployment manifests, and commits those manifest changes to `main` using the workflow token. The workflow has `contents: write` permission for this commit. Because the trigger is `workflow_dispatch` only, the workflow's own commit does not start another run.
+
+The Argo CD root Application is configured for automated sync, pruning, and self-healing. Bootstrap Argo CD only after the first successful workflow run has replaced the `PLACEHOLDER` image values. Argo CD then reads the committed tags and applies the team Deployments and Services. Repository branch protection must permit the workflow token to push to `main`; if direct pushes are blocked, change this step to open a pull request and merge it before Argo CD syncs.
+
 This repository describes and configures the platform; it does not deploy AWS resources. AWS costs begin only if infrastructure is applied. The GitHub Actions workflow is manual-only and needs the deployed ECR repositories, the Terraform GitHub role output in repository variable `AWS_ROLE_ARN`, and—if New Relic run reporting is wanted—the New Relic account variable and license-key secret. Keep actual credentials out of Git.

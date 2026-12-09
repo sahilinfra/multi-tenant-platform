@@ -10,7 +10,7 @@ This document describes a shared AWS platform for engineering teams to deploy an
 - The platform runs in AWS eu-central-1.
 - The design uses one shared Amazon EKS cluster.
 - Each team deploys its applications into its own Kubernetes namespace.
-- GitHub Actions builds and tests container images, pushes them to Amazon ECR, and updates deployment manifests in GitHub. Argo CD applies those manifests to the corresponding EKS namespaces.
+- The manual GitHub Actions workflow builds and health-checks a demo container image, pushes a team-tagged image to Amazon ECR, and commits the new image tags to the team deployment manifests in GitHub. Argo CD automatically syncs those manifests to the corresponding EKS namespaces.
 - OpenTelemetry collects telemetry and sends it to New Relic.
 - This repository is just for the assessment, it does not represent a deployed production environment.
 
@@ -111,7 +111,7 @@ flowchart TB
 
 ### Image and deployment security
 
-- GitHub Actions builds and tests container images before publishing them to ECR.
+- GitHub Actions builds and health-checks the demo image before publishing it to each team's ECR repository. After both pushes succeed, it commits the image tags to the matching deployment manifests. The workflow is manually triggered and restricted to `main`.
 - AWS access for the pipeline uses short-lived OIDC credentials instead of saved AWS access keys.
 - Only approved deployment roles can update workloads in team namespaces.
 
@@ -140,7 +140,7 @@ EKS provides Kubernetes features such as namespaces, RBAC, and a large ecosystem
 
 ### GitOps deployments with Argo CD
 
-GitHub Actions builds and tests the application image, then publishes it to ECR and updates the deployment configuration in GitHub. Argo CD reads that configuration and applies it to EKS. This keeps the desired deployment state in version control and makes changes easier to review. It adds another component that the platform team must operate.
+GitHub Actions builds and health-checks the demo image, publishes it to ECR, and commits the image tags to the team deployment manifests in GitHub. Argo CD reads the changed manifests and applies them to EKS. This keeps the desired deployment state in version control and makes changes easier to review. The assessment workflow is manually triggered, and this adds another component that the platform team must operate.
 
 ### Shared RDS with logical separation
 

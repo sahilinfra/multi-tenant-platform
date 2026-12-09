@@ -4,8 +4,10 @@ kind: Kustomization
 resources:
   - team-a/namespace.yaml
   - team-a/service-account.yaml
+  - team-a/application.yaml
   - team-b/namespace.yaml
   - team-b/service-account.yaml
+  - team-b/application.yaml
   - team-a/limit-range.yaml
   - team-b/limit-range.yaml
   - team-a/resource-quota.yaml
