@@ -1,0 +1,23 @@
+variable "aws_region" {
+  description = "AWS region for the platform."
+  type        = string
+  default     = "eu-central-1"
+}
+
+variable "project_name" {
+  description = "Name used to identify this project."
+  type        = string
+  default     = "multi-tenant-platform"
+}
+
+variable "environment" {
+  description = "Environment name used in resource tags."
+  type        = string
+  default     = "assessment"
+}
+
+variable "vpc_cidr" {
+  description = "IP address range for the platform VPC."
+  type        = string
+  default     = "10.0.0.0/16"
+}
